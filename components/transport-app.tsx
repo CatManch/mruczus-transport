@@ -2,24 +2,88 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, ArrowDownRight, ArrowUpRight, BusFront, CalendarDays,
-  Clock3, ExternalLink, MapPin, Menu, Search, TrainFront, Wifi,
-  ChevronRight, RefreshCw, Info
+  Activity, BusFront, CalendarDays, Clock3, ExternalLink, Info,
+  MapPin, RefreshCw, Search, Wifi
 } from "lucide-react";
 import { sampleDepartures } from "@/data/sample-departures";
 
 type Route = { id: string; line: string; label: string; url: string; directPdf: boolean };
 type Tab = "board" | "map" | "timetables";
+type ServiceDay = "weekday" | "saturday" | "none";
 
 const SOURCE_URL = "https://opgp.olawa.pl/rozklady-jazdy-i-cenniki/";
 const STOPS = ["Oława – PKP", "Oława, Dworzec Autobusowy", "Oława ul. Rynek", "Oława – 1 Maja"];
 
-function getNextTimes(times: string[]) {
-  const now = new Date();
+// Zweryfikowany wycinek sobotniego rozkładu linii 1, przystanek Oława – PKP.
+const SATURDAY_DEPARTURES = [
+  "04:52", "06:22", "09:02", "12:53", "14:22", "17:35", "22:22"
+];
+
+function formatLocalDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getEasterSunday(year: number) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(year, month - 1, day, 12);
+}
+
+function isPolishPublicHoliday(date: Date) {
+  const year = date.getFullYear();
+  const easter = getEasterSunday(year);
+  const movableHolidays = [
+    new Date(year, easter.getMonth(), easter.getDate() + 1, 12),  // Poniedziałek Wielkanocny
+    new Date(year, easter.getMonth(), easter.getDate() + 49, 12), // Zielone Świątki
+    new Date(year, easter.getMonth(), easter.getDate() + 60, 12)  // Boże Ciało
+  ];
+  const fixedHolidays = [
+    "01-01", "01-06", "05-01", "05-03", "08-15",
+    "11-01", "11-11", "12-24", "12-25", "12-26"
+  ];
+  const key = formatLocalDate(date).slice(5);
+
+  return fixedHolidays.includes(key)
+    || formatLocalDate(easter) === formatLocalDate(date)
+    || movableHolidays.some((holiday) => formatLocalDate(holiday) === formatLocalDate(date));
+}
+
+function getServiceDay(dateString: string): ServiceDay {
+  if (!dateString) return "none";
+
+  const date = new Date(`${dateString}T12:00:00`);
+  if (Number.isNaN(date.getTime()) || isPolishPublicHoliday(date)) return "none";
+
+  if (date.getDay() === 6) return "saturday";
+  if (date.getDay() >= 1 && date.getDay() <= 5) return "weekday";
+  return "none";
+}
+
+function getNextTimes(times: string[], selectedDate: string, now: Date) {
+  const isToday = selectedDate === formatLocalDate(now);
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
   return times
-    .map((time) => ({ time, minutes: Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) }))
-    .filter((item) => item.minutes >= currentMinutes)
+    .map((time) => ({
+      time,
+      minutes: Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+    }))
+    .filter((item) => !isToday || item.minutes >= currentMinutes)
     .slice(0, 6);
 }
 
@@ -30,6 +94,9 @@ export default function TransportApp() {
   const [search, setSearch] = useState("");
   const [selectedStop, setSelectedStop] = useState(STOPS[0]);
   const [now, setNow] = useState(new Date());
+  const [selectedDate, setSelectedDate] = useState(() => formatLocalDate(new Date()));
+
+  const serviceDay = getServiceDay(selectedDate);
 
   useEffect(() => {
     fetch("/api/routes")
@@ -37,17 +104,38 @@ export default function TransportApp() {
       .then((data) => setRoutes(data.routes ?? []))
       .catch(() => setRoutes([]))
       .finally(() => setLoadingRoutes(false));
+
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
   const filteredRoutes = useMemo(() => {
     const q = search.toLowerCase().trim();
-    return routes.filter((route) => `${route.line} ${route.label}`.toLowerCase().includes(q));
-  }, [routes, search]);
 
-  const isWeekday = [1, 2, 3, 4, 5].includes(now.getDay());
-  const nextDepartures = useMemo(() => isWeekday ? getNextTimes(sampleDepartures) : [], [now, isWeekday]);
+    return routes.filter((route) => {
+      const matchesSearch = `${route.line} ${route.label}`.toLowerCase().includes(q);
+      const matchesDay = serviceDay === "weekday"
+        ? route.label.toLowerCase().includes("dni robocze")
+        : serviceDay === "saturday"
+          ? route.label.toLowerCase().includes("soboty")
+          : false;
+
+      return matchesSearch && matchesDay;
+    });
+  }, [routes, search, serviceDay]);
+
+  const departureTimes = serviceDay === "weekday"
+    ? sampleDepartures
+    : serviceDay === "saturday"
+      ? SATURDAY_DEPARTURES
+      : [];
+
+  const nextDepartures = useMemo(
+    () => getNextTimes(departureTimes, selectedDate, now),
+    [departureTimes, selectedDate, now]
+  );
+
+  const serviceLabel = serviceDay === "saturday" ? "sobota" : "dni robocze";
 
   const tabs: { id: Tab; label: string; icon: typeof BusFront }[] = [
     { id: "board", label: "Odjazdy", icon: Clock3 },
@@ -96,24 +184,57 @@ export default function TransportApp() {
               <div><div className="eyebrow">TABLICA PRZYSTANKOWA</div><h2>Najbliższe odjazdy</h2></div>
               <span className="live-tag"><span /> ROZKŁAD PLANOWY</span>
             </div>
+
             <label className="field-label" htmlFor="stop">Wybierz przystanek</label>
             <select id="stop" className="select" value={selectedStop} onChange={(e) => setSelectedStop(e.target.value)}>
               {STOPS.map((stop) => <option key={stop}>{stop}</option>)}
             </select>
+
+            <label className="field-label" htmlFor="board-date">Data podróży</label>
+            <input
+              id="board-date"
+              className="date-input"
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+            />
+
             {selectedStop === STOPS[0] ? (
-              <div className="departure-list">
-                {nextDepartures.length ? nextDepartures.map(({ time }, index) => (
-                  <div className="departure-row" key={time}>
-                    <div className="line-badge">1</div>
-                    <div className="departure-destination"><b>Oława – Baczyńskiego, Szpital</b><small>Linia 1 · dni robocze</small></div>
-                    <div className="departure-time">{time}</div>
-                    <div className="departure-note">{index === 0 ? "najbliższy" : "planowo"}</div>
-                  </div>
-                )) : <div className="empty-state"><Clock3 size={24}/><b>Brak kolejnych kursów w tym wycinku rozkładu</b><span>Ten wycinek obejmuje kursy w dni robocze. Sprawdź oficjalny rozkład dla sobót, niedziel i świąt.</span></div>}
-              </div>
+              serviceDay === "none" ? (
+                <div className="empty-state">
+                  <CalendarDays size={24} />
+                  <b>Brak opublikowanego miejskiego rozkładu na ten dzień</b>
+                  <span>Nie wyświetlamy kursów roboczych ani sobotnich jako kursów świątecznych. Sprawdź komunikaty OPGP.</span>
+                </div>
+              ) : (
+                <div className="departure-list">
+                  {nextDepartures.length ? nextDepartures.map(({ time }, index) => (
+                    <div className="departure-row" key={time}>
+                      <div className="line-badge">1</div>
+                      <div className="departure-destination">
+                        <b>Oława – Baczyńskiego, Szpital</b>
+                        <small>Linia 1 · {serviceLabel}</small>
+                      </div>
+                      <div className="departure-time">{time}</div>
+                      <div className="departure-note">{index === 0 ? "najbliższy" : "planowo"}</div>
+                    </div>
+                  )) : (
+                    <div className="empty-state">
+                      <Clock3 size={24}/>
+                      <b>Brak kolejnych kursów w tym wycinku rozkładu</b>
+                      <span>Sprawdź pełny dokument OPGP — pokazujemy tylko zweryfikowany wycinek godzin.</span>
+                    </div>
+                  )}
+                </div>
+              )
             ) : (
-              <div className="empty-state"><Info size={24}/><b>Podgląd tego przystanku jest w przygotowaniu</b><span>W tej wersji pokazujemy zweryfikowany wycinek dla przystanku Oława – PKP.</span></div>
+              <div className="empty-state">
+                <Info size={24}/>
+                <b>Podgląd tego przystanku jest w przygotowaniu</b>
+                <span>W tej wersji pokazujemy zweryfikowany wycinek dla przystanku Oława – PKP.</span>
+              </div>
             )}
+
             <div className="notice"><Info size={16}/><span>Godziny pochodzą z planowego rozkładu linii 1. Nie pokazują opóźnień ani rzeczywistej pozycji autobusu.</span></div>
           </div>
           <aside className="side-panel">
@@ -150,8 +271,27 @@ export default function TransportApp() {
             <div><div className="eyebrow">BAZA ROZKŁADÓW</div><h2>Rozkłady jazdy OPGP</h2><p className="section-subtitle">Miejskie linie autobusowe w Oławie</p></div>
             <span className="count-pill">{routes.length || "—"} plików</span>
           </div>
+
+          <label className="field-label" htmlFor="timetable-date">Rozkłady dla dnia</label>
+          <input
+            id="timetable-date"
+            className="date-input"
+            type="date"
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value)}
+          />
+
           <div className="searchbox"><Search size={17}/><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Szukaj numeru linii…" /></div>
-          {loadingRoutes ? <div className="loading"><RefreshCw className="spin" size={18}/> Pobieram oficjalną listę rozkładów…</div> :
+
+          {serviceDay === "none" ? (
+            <div className="empty-state">
+              <CalendarDays size={22}/>
+              <b>Brak opublikowanego miejskiego wariantu na ten dzień</b>
+              <span>W oficjalnym wykazie OPGP nie ma osobnego miejskiego rozkładu na niedziele i święta.</span>
+            </div>
+          ) : loadingRoutes ? (
+            <div className="loading"><RefreshCw className="spin" size={18}/> Pobieram oficjalną listę rozkładów…</div>
+          ) : (
             <div className="route-grid">
               {filteredRoutes.map((route) => (
                 <a className="route-card" href={route.url} target="_blank" rel="noreferrer" key={route.id}>
@@ -160,9 +300,10 @@ export default function TransportApp() {
                   <ExternalLink size={16}/>
                 </a>
               ))}
-              {!filteredRoutes.length && <div className="empty-state"><Search size={22}/><b>Nie znaleziono takiej linii</b><span>Spróbuj wpisać inny numer.</span></div>}
+              {!filteredRoutes.length && <div className="empty-state"><Search size={22}/><b>Nie znaleziono takiej linii</b><span>Spróbuj wpisać inny numer linii.</span></div>}
             </div>
-          }
+          )}
+
           <a className="source-link wide" href={SOURCE_URL} target="_blank" rel="noreferrer">Pełna lista rozkładów i cenników OPGP <ExternalLink size={14}/></a>
         </section>
       )}
