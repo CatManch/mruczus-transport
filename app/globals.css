@@ -89,3 +89,14 @@ h2{font-size:25px;margin-top:7px}
 .disclaimer{text-align:center;color:#647b95;font-size:9px;padding-bottom:20px;margin:0}
 @media(max-width:760px){.shell{padding:0 16px}.topbar{height:70px}.city-pill{display:none}.hero{padding:38px 0 28px;align-items:flex-start}.hero-time{padding-top:6px}.hero-time strong{font-size:29px}.hero-time small{max-width:110px;text-align:right}.content-grid{grid-template-columns:1fr}.side-panel{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.side-title{grid-column:1/-1}.source-link{grid-column:1/-1}.main-panel,.side-panel,.map-panel{padding:19px}.route-grid{grid-template-columns:1fr}.map-frame{height:370px}.footer{flex-wrap:wrap}.footer>span:nth-child(2){order:3;width:100%}}
 @media(max-width:440px){.hero{display:block}.hero-time{align-items:flex-start;margin-top:23px}.hero-time small{text-align:left}.tab{padding:13px 10px;font-size:11px}.section-heading{display:block}.live-tag,.count-pill{margin-top:13px}.departure-row{gap:9px}.departure-destination b{font-size:10px}.departure-note{display:none}.departure-time{font-size:19px}}
+.date-input {
+  width: 100%;
+  background: #0b1727;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  outline: none;
+  color-scheme: dark;
+  margin-bottom: 18px;
+}
