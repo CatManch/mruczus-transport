@@ -1,0 +1,18 @@
+
+/* Wybór daty rozkładu */
+.date-input {
+  display: block;
+  width: 100%;
+  min-height: 43px;
+  margin: 0 0 17px;
+  padding: 10px 13px;
+  color: var(--text);
+  background: #0b1727;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  outline: none;
+  color-scheme: dark;
+}
+.date-input:focus {
+  border-color: var(--cyan);
+}
